@@ -1,0 +1,892 @@
+\documentclass[12pt, a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+\usepackage[vietnamese]{babel}
+\usepackage{geometry}
+\geometry{top=2.5cm, bottom=2.5cm, left=2.5cm, right=2cm}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{float}
+\usepackage{setspace}
+
+\hypersetup{colorlinks=true, linkcolor=blue, filecolor=magenta, urlcolor=cyan}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small Kiểm thử phần mềm - STLab03}
+\fancyhead[R]{\small Trần Trọng Trí - 23110216}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstset{
+    basicstyle=\ttfamily\small, keywordstyle=\color{blue},
+    stringstyle=\color{red}, commentstyle=\color{green!60!black},
+    breaklines=true, frame=single, backgroundcolor=\color{gray!5},
+    numbers=left, numberstyle=\tiny\color{gray}, columns=fullflexible, showstringspaces=false,
+    extendedchars=false % Code giữ ASCII để tránh lỗi font tiếng Việt trong listings
+}
+
+\titleformat{\section}{\Large\bfseries\color{blue!80!black}}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.5em}{}
+
+% Ảnh minh chứng nằm trong thư mục images/ (Overleaf). Ảnh nào chưa upload thì hiện khung đỏ ghi tên file.
+\graphicspath{{images/}}
+\newcommand{\hinh}[3][1\textwidth]{%
+  \begin{figure}[H]
+    \centering
+    \IfFileExists{images/#2.png}{\includegraphics[width=#1]{#2.png}}%
+      {\fbox{\parbox[c][2.5cm][c]{0.85\textwidth}{\centering\color{red}\texttt{Chưa có ảnh: images/#2.png}}}}
+    \caption{#3}
+  \end{figure}}
+\newcommand{\PASS}{\textbf{\color{green!50!black}PASS}}
+\newcommand{\FAIL}{\textbf{\color{red}FAIL}}
+% Cho phép xuống dòng sau dấu gạch dưới trong tên hàm dài
+\let\oldunderscore\_
+\renewcommand{\_}{\oldunderscore\allowbreak}
+\setlength{\emergencystretch}{3em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\begin{document}
+
+\begin{titlepage}
+    \begin{center}
+        \vspace*{1cm}
+        {\Large \textbf{ĐẠI HỌC QUỐC GIA THÀNH PHỐ HỒ CHÍ MINH}}\\
+        {\Large \textbf{TRƯỜNG ĐẠI HỌC KHOA HỌC TỰ NHIÊN}}\\
+        {\Large \textbf{KHOA TOÁN – TIN HỌC}}\\
+        \vspace{2cm}
+
+        {\Huge \textbf{BÁO CÁO THỰC HÀNH ST-LAB03}}\\
+        \vspace{0.5cm}
+        {\Large \textbf{Unit Testing \& Assertions}}\\
+        \vspace{1cm}
+
+        {\large Requirement \(\rightarrow\) Unit Test \(\rightarrow\) Test Report \(\rightarrow\) Defect \(\rightarrow\) Regression}\\
+        \vspace{1cm}
+
+        {\large \textit{Case study: EduParking – Unit Testing (Python, pytest)}}\\
+        \vspace{2.5cm}
+
+        \begin{tabular}{ll}
+            \textbf{Học phần:} & Kiểm thử phần mềm (MTH10332) – HK I, 2026–2027 \\
+            \textbf{Giảng viên:} & TS. Trần Anh Tuấn \\
+            \textbf{Sinh viên:} & Trần Trọng Trí \\
+            \textbf{MSSV:} & 23110216 \\
+            \textbf{Lớp:} & 23TTH \\
+            \textbf{GitHub URL:} & \url{https://github.com/trtrgtri/STLab03-EduParking} \\
+        \end{tabular}
+
+        \vfill
+        {\large Thành phố Hồ Chí Minh, ngày 08 tháng 12 năm 2026}
+    \end{center}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Phân tích Requirement \& Thiết kế Test Data}
+\subsection{Tổng quan EduParking và 12 Requirements}
+EduParking quản lý bãi giữ xe: xe vào (\texttt{check\_in}), xe ra (\texttt{check\_out}), tính phí theo giờ.
+Phần A là 4 hàm thuần (\texttt{is\_valid\_plate}, \texttt{parked\_hours}, \texttt{parking\_fee}, \texttt{occupancy\_rate}).
+Phần B là lớp \texttt{ParkingLot} có state (\texttt{occupied}, \texttt{inside}, \texttt{debts}, \texttt{blacklist}, \texttt{revenue}).
+Giờ vào/ra được truyền vào hàm nên test lặp lại được. Toàn bộ test nằm ở tầng Unit.
+\begin{itemize}
+    \item \textbf{REQ-01 (Plate)}: Biển số đúng dạng NNL-NNNNN (2 số, 1 chữ hoa, gạch nối, 5 số), ví dụ \texttt{59A-12345}.
+    \item \textbf{REQ-02 (Hours)}: Giờ gửi làm tròn LÊN theo giờ, tối thiểu 1 giờ; đúng 60 phút tính 1 giờ; giờ ra trước giờ vào báo \texttt{INVALID\_TIME}.
+    \item \textbf{REQ-03 (Motorbike fee)}: MOTORBIKE: 5.000đ cho 4 giờ đầu, thêm 2.000đ/giờ, tối đa 30.000đ; số giờ \(<1\) báo \texttt{INVALID\_HOURS}.
+    \item \textbf{REQ-04 (Car fee)}: CAR: 20.000đ cho 2 giờ đầu, thêm 10.000đ/giờ, tối đa 200.000đ; loại xe khác báo \texttt{INVALID\_VEHICLE} (cả khi check-in).
+    \item \textbf{REQ-05 (Occupancy)}: Tỉ lệ lấp đầy = số xe / sức chứa \(\times\) 100; sức chứa \(\le 0\) báo \texttt{INVALID\_CAPACITY}.
+    \item \textbf{REQ-06 (Can enter)}: Được vào khi: biển số hợp lệ, không trong danh sách đen, nợ DƯỚI 100.000đ; ngược lại check-in báo \texttt{NOT\_ALLOWED}.
+    \item \textbf{REQ-07 (Check-in)}: Check-in thành công: ghi nhận xe, số xe trong bãi tăng 1.
+    \item \textbf{REQ-08 (Lot full)}: Bãi đầy báo \texttt{LOT\_FULL}; dữ liệu không đổi.
+    \item \textbf{REQ-09 (Already inside)}: Xe đang ở trong bãi check-in lại báo \texttt{ALREADY\_INSIDE}; số xe không đổi.
+    \item \textbf{REQ-10 (Check-out)}: Check-out: trả về phí, số xe giảm 1, xóa xe khỏi bãi, doanh thu CỘNG DỒN.
+    \item \textbf{REQ-11 (Not inside)}: Check-out xe không có trong bãi báo \texttt{NOT\_INSIDE}.
+    \item \textbf{REQ-12 (Lost ticket)}: Mất vé: cộng phụ thu 50.000đ vào phí VÀ vào doanh thu.
+\end{itemize}
+Thứ tự kiểm tra khi check-in: đủ điều kiện vào \(\rightarrow\) loại xe hợp lệ \(\rightarrow\) bãi còn chỗ \(\rightarrow\) xe chưa ở trong bãi.
+
+\subsection{STEP 1 – Viết lại luật và expected}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{|l|Y|Y|}
+\hline
+\textbf{REQ} & \textbf{Luật viết lại (dùng để tính expected)} & \textbf{Expected mẫu} \\ \hline
+REQ-01 & Khớp toàn chuỗi \texttt{[0-9]\{2\}[A-Z]-[0-9]\{5\}} & \texttt{"59A-12345"} \(\rightarrow\) True; \texttt{"59a-12345"} \(\rightarrow\) False \\ \hline
+REQ-02 & \(h = \max(1, \lceil \text{phút}/60 \rceil)\); giờ ra \(<\) giờ vào \(\rightarrow\) \texttt{INVALID\_TIME} & 60 phút \(\rightarrow\) 1; 61 \(\rightarrow\) 2; 0 \(\rightarrow\) 1 \\ \hline
+REQ-03 & \(\min(30.000,\ 5.000 + \max(0, h-4)\times 2.000)\); \(h<1\) \(\rightarrow\) \texttt{INVALID\_HOURS} & 4 giờ \(\rightarrow\) 5.000; 5 \(\rightarrow\) 7.000; 17 \(\rightarrow\) 30.000 \\ \hline
+REQ-04 & \(\min(200.000,\ 20.000 + \max(0, h-2)\times 10.000)\); loại xe khác \(\rightarrow\) \texttt{INVALID\_VEHICLE} & 2 giờ \(\rightarrow\) 20.000; 3 \(\rightarrow\) 30.000; 21 \(\rightarrow\) 200.000 \\ \hline
+REQ-05 & \(\text{occupied}/\text{capacity}\times 100\); capacity \(\le 0\) \(\rightarrow\) \texttt{INVALID\_CAPACITY} & (1, 3) \(\rightarrow\) 33,3333 \\ \hline
+REQ-06 & \(\text{plate hợp lệ} \wedge \text{plate} \notin \text{blacklist} \wedge \text{nợ} < 100.000\) & nợ 99.999 \(\rightarrow\) True; 100.000 \(\rightarrow\) False \\ \hline
+REQ-07 & \(\text{inside}[p] = (\text{loại}, t_{\text{vào}})\); occupied \(+1\) & occupied 0 \(\rightarrow\) 1 \\ \hline
+REQ-08 & occupied \(\ge\) capacity \(\rightarrow\) \texttt{LOT\_FULL}; occupied, inside giữ nguyên & 2/2 \(\rightarrow\) vẫn 2/2 \\ \hline
+REQ-09 & \(p \in\) inside \(\rightarrow\) \texttt{ALREADY\_INSIDE}; occupied giữ nguyên & occupied 1 \(\rightarrow\) 1 \\ \hline
+REQ-10 & trả phí; occupied \(-1\); xóa \(p\); revenue \texttt{+=} phí & 2 xe, 1 ra: occupied 2 \(\rightarrow\) 1 \\ \hline
+REQ-11 & \(p \notin\) inside \(\rightarrow\) \texttt{NOT\_INSIDE} & check-out lần 2 \(\rightarrow\) lỗi \\ \hline
+REQ-12 & phí \(=\) phí gửi \(+\) 50.000; revenue \texttt{+=} phí đã cộng phụ thu & 30 phút xe máy \(\rightarrow\) 55.000 / 55.000 \\ \hline
+\end{tabularx}
+\end{table}
+
+\subsection{STEP 1 – Điểm chưa rõ và giả định}
+\begin{itemize}
+    \item \textbf{REQ-02:} Giây lẻ (60 phút 30 giây) chưa rõ. Giả định tính theo phút trọn như code gốc, không test giây lẻ, đưa vào câu hỏi cho BA/PO.
+    \item \textbf{REQ-02:} Ra ngay (0 phút) tính 1 giờ vì có mức tối thiểu.
+    \item \textbf{REQ-03/04:} Trần tính theo lượt hay theo ngày chưa rõ. Giả định theo lượt (phân tích ở mục 7.6).
+    \item \textbf{REQ-12:} Trần chỉ áp cho phí gửi; phụ thu cộng sau: \(\min(\text{phí}, \text{trần}) + 50.000\).
+    \item \textbf{REQ-01/06:} Biển chữ thường là không hợp lệ, check-in báo \texttt{NOT\_ALLOWED} (mục 7.2).
+    \item \textbf{REQ-08/09:} Bãi đầy và xe đã ở trong bãi cùng lúc thì báo \texttt{LOT\_FULL}, theo thứ tự kiểm tra.
+\end{itemize}
+
+\subsection{STEP 2 – Bảng Test Data (E02)}
+Expected được tính tay từ requirement. Mã TC là \texttt{test\_id} do \texttt{test\_report.py} sinh ra. Mỗi dòng là một hàm test;
+hàm có \texttt{parametrize} chiếm một khoảng TC. Giờ vào cố định \texttt{IN = 01/12/2026 08:00}. Dấu * ở cột TC: dòng có ít nhất một test FAIL trên v1 (chi tiết ở Mục 3.3 và Mục 4).
+Bảng xếp theo REQ, nên TC-050–051 (kiểm \texttt{INVALID\_VEHICLE} khi check-in, nằm trong \texttt{test\_parking.py}) đứng trong nhóm REQ-04,
+mặc dù chạy sau TC-049.
+
+{\small
+\setlength{\tabcolsep}{3pt}
+\begin{longtable}{|L{1.55cm}|L{1.25cm}|L{3.2cm}|L{2.9cm}|L{3.9cm}|L{1.6cm}|}
+\hline
+\textbf{TC} & \textbf{Loại} & \textbf{Input} & \textbf{Expected} & \textbf{Suy ra từ REQ} & \textbf{Assertion} \\ \hline
+\endfirsthead
+\hline
+\textbf{TC} & \textbf{Loại} & \textbf{Input} & \textbf{Expected} & \textbf{Suy ra từ REQ} & \textbf{Assertion} \\ \hline
+\endhead
+\multicolumn{6}{|l|}{\textbf{REQ-01 – is\_valid\_plate}} \\ \hline
+TC-001 & positive & \texttt{"59A-12345"} & True & Đúng mẫu & boolean \\ \hline
+TC-002–010 & negative & chuỗi rỗng \texttt{""}; \texttt{"59a-12345"}, \texttt{"59A12345"}, \texttt{"5A-12345"}, \texttt{"59AB-12345"}, \texttt{"59A-1234"}, \texttt{"59A-123456"}, \texttt{"59A-1234X"}, \texttt{" 59A-12345"} & False & Mỗi giá trị sai một phần của mẫu & boolean (not) \\ \hline
+TC-011–012 & edge & \texttt{"00A-00000"}, \texttt{"99Z-99999"} & True & Nhỏ/lớn nhất mỗi vị trí & boolean \\ \hline
+\multicolumn{6}{|l|}{\textbf{REQ-02 – parked\_hours (phút sau IN)}} \\ \hline
+TC-013–015 & positive & 90; 150; 1441 & 2; 3; 25 & Làm tròn lên theo giờ & equality \\ \hline
+TC-016 & negative & ra trước vào 1 phút & INVALID\_TIME & Giờ ra trước giờ vào & raises + match \\ \hline
+TC-017–023* & edge & 0; 1; 59; 60; 61; 120; 121 & 1; 1; 1; 1; 2; 2; 3 & Tối thiểu 1 giờ; 60 phút = 1 giờ & equality \\ \hline
+\multicolumn{6}{|l|}{\textbf{REQ-03 – parking\_fee("MOTORBIKE", h)}} \\ \hline
+TC-024–025 & positive & h = 2; 6 & 5.000; 9.000 & Trong gói; 5.000 + 2\(\times\)2.000 & equality \\ \hline
+TC-026–027 & negative & h = 0; \(-1\) & INVALID\_HOURS & Số giờ \(<1\) & raises + match \\ \hline
+TC-028–033 & edge & h = 1; 4; 5; 16; 17; 18 & 5.000; 5.000; 7.000; 29.000; 30.000; 30.000 & Mép gói 4/5; 17 giờ = 31.000 bị chặn về trần & equality \\ \hline
+\multicolumn{6}{|l|}{\textbf{REQ-04 – parking\_fee("CAR", h) và check\_in}} \\ \hline
+TC-034–035 & positive & h = 1; 5 & 20.000; 50.000 & Trong gói; 20.000 + 3\(\times\)10.000 & equality \\ \hline
+TC-036–038 & negative & \texttt{"TRUCK"}, \texttt{"car"}, \texttt{""} & INVALID\_VEHICLE & Loại xe lạ (phân biệt hoa/thường) & raises + match \\ \hline
+TC-039–043 & edge & h = 2; 3; 19; 20; 21 & 20.000; 30.000; 190.000; 200.000; 200.000 & Mép gói 2/3; 21 giờ = 210.000 bị chặn & equality \\ \hline
+TC-050 & negative & check\_in xe "TRUCK" & INVALID\_VEHICLE & “cả khi check-in” & raises + match \\ \hline
+TC-051 & negative & như TC-050 & occupied = 0, inside rỗng & Bị từ chối thì state không đổi & raises; equality \\ \hline
+\multicolumn{6}{|l|}{\textbf{REQ-05 – occupancy\_rate}} \\ \hline
+TC-044–045 & positive & (1, 3); (25, 50) & 33,3333; 50,0 & số xe / sức chứa \(\times\) 100 & approx \\ \hline
+TC-046–047 & negative & capacity = 0; \(-5\) & INVALID\_CAPACITY & Sức chứa \(\le 0\) & raises + match \\ \hline
+TC-048–049 & edge & (0, 10); (10, 10) & 0; 100 & Bãi trống; bãi đầy & approx \\ \hline
+\multicolumn{6}{|l|}{\textbf{REQ-06 – can\_enter / check\_in}} \\ \hline
+TC-052 & positive & biển hợp lệ, không nợ & True & Đủ 3 điều kiện & boolean \\ \hline
+TC-053–054 & negative & \texttt{"59a-12345"}, \texttt{"59A-1234"} & False & Biển sai REQ-01 & boolean (not) \\ \hline
+TC-055 & negative & biển trong blacklist & NOT\_ALLOWED & Danh sách đen & raises + match \\ \hline
+TC-056–058* & edge & nợ 99.999; 100.000; 100.001 & True; False; False & Nợ phải DƯỚI 100.000 & boolean (is) \\ \hline
+TC-059* & edge & nợ 100.000, check\_in & NOT\_ALLOWED & Như trên, qua check\_in & raises + match \\ \hline
+\multicolumn{6}{|l|}{\textbf{REQ-07 – check\_in thành công (bãi sức chứa 2)}} \\ \hline
+TC-060 & positive & check\_in CAR & inside = \{PLATE: (CAR, IN)\} & Ghi nhận xe & equality \\ \hline
+TC-061 & positive & check\_in MOTORBIKE & occupied = 1 & Số xe tăng 1 & equality \\ \hline
+TC-062 & edge & 2 xe vào bãi 2 chỗ & occupied = 2 & Chỗ cuối vẫn nhận & equality \\ \hline
+\multicolumn{6}{|l|}{\textbf{REQ-08 – bãi đầy (2/2)}} \\ \hline
+TC-063 & negative & xe thứ 3 vào & LOT\_FULL & Bãi đầy & raises + match \\ \hline
+TC-064 & negative & như TC-063 & occupied = 2, xe mới không vào & State không đổi & raises; equality \\ \hline
+TC-065 & edge & 1 xe ra, xe mới vào & occupied = 2 & Chỗ trống dùng lại được & equality \\ \hline
+\multicolumn{6}{|l|}{\textbf{REQ-09 – xe đã ở trong bãi}} \\ \hline
+TC-066 & negative & check\_in lại cùng biển & ALREADY\_INSIDE & Xe đang ở trong bãi & raises + match \\ \hline
+TC-067* & negative & như TC-066 & occupied = 1 & Số xe không đổi & raises; equality \\ \hline
+TC-068 & edge & ra rồi vào lại & giờ vào mới & Đã ra thì không còn “ở trong” & equality \\ \hline
+\multicolumn{6}{|l|}{\textbf{REQ-10 – check\_out (xe máy + ô tô đã vào)}} \\ \hline
+TC-069 & positive & xe máy ra sau 150 phút & 5.000 & 3 giờ \(\le\) 4 & equality \\ \hline
+TC-070 & positive & 2 xe trong bãi, xe máy ra sau 150 phút & occupied 2 \(\rightarrow\) 1, xe máy bị xóa, ô tô còn & Số xe giảm 1, xóa đúng xe & equality; boolean \\ \hline
+TC-071 & positive & revenue cũ 10.000; 2 xe ra & revenue = 45.000 & 10.000 + 5.000 + 30.000 & equality \\ \hline
+TC-072–074* & edge & ra sau 0; 240; 241 phút & 5.000; 5.000; 7.000 & 240 phút đúng 4 giờ; 241 thành 5 giờ & equality \\ \hline
+\multicolumn{6}{|l|}{\textbf{REQ-11 – xe không có trong bãi}} \\ \hline
+TC-075 & negative & xe chưa từng vào & NOT\_INSIDE & Không có trong bãi & raises + match \\ \hline
+TC-076 & negative & check\_out lần 2 & NOT\_INSIDE & Xe đã ra & raises + match \\ \hline
+TC-077 & negative & check\_out sai biển & occupied = 1, revenue = 0 & State không đổi & raises; equality \\ \hline
+\multicolumn{6}{|l|}{\textbf{REQ-12 – mất vé (xe máy đã vào)}} \\ \hline
+TC-078 & positive & ra sau 30 phút, mất vé & 55.000 & 5.000 + 50.000 & equality \\ \hline
+TC-079* & positive & như TC-078 & revenue = 55.000 & Phụ thu vào CẢ doanh thu & equality \\ \hline
+TC-080 & positive & ra sau 30 phút, còn vé & 5.000 & Không phụ thu & equality \\ \hline
+TC-081* & edge & ra sau 24 giờ 1 phút, mất vé & fee = revenue = 80.000 & Trần 30.000 + 50.000 & equality \\ \hline
+\end{longtable}
+}
+\begin{center}
+Bảng 1: Test data của 12 requirement (81 test được thực thi)
+\end{center}
+
+\textbf{Đối chiếu yêu cầu tối thiểu:}
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Yêu cầu} & \textbf{Đề bài} & \textbf{Bài làm} & \textbf{Đạt} \\ \hline
+Số test được thực thi & \(\ge 36\) & 81 & \PASS \\ \hline
+Số test mỗi REQ & \(\ge 2\) & 3 – 13 & \PASS \\ \hline
+Positive / negative / edge & \(\ge 10\) mỗi loại & 19 / 29 / 33 & \PASS \\ \hline
+Hàm dùng \texttt{parametrize} & \(\ge 5\) & 15 & \PASS \\ \hline
+Equality, boolean, approx, raises+match & đủ 4 loại & đủ & \PASS \\ \hline
+Line / branch coverage & \(\ge 95\%\) / \(\ge 90\%\) & 100\% / 100\% & \PASS \\ \hline
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Kiến trúc Code \& Giải thích (Unit Test)}
+\subsection{Tổ chức bộ test}
+\begin{itemize}
+    \item \texttt{test\_functions.py}: 49 test cho REQ-01 đến REQ-05 (hàm thuần, không cần setup).
+    \item \texttt{test\_parking.py}: 32 test cho REQ-04 (khi check-in) và REQ-06 đến REQ-12 (lớp có state).
+    \item Quy ước tên: lớp \texttt{TestReqNN...} cho biết requirement; hàm \texttt{test\_positive\_ / test\_negative\_ / test\_edge\_} cho biết loại test.
+    \texttt{test\_report.py} đọc đúng quy ước này nên traceability không có \texttt{UNMAPPED}.
+    \item Không dùng mock và \texttt{@pytest.fixture}. Hằng số dùng chung (\texttt{IN}, \texttt{PLATE}) là bất biến.
+\end{itemize}
+
+\subsection{Arrange – Act – Assert (E03)}
+\begin{lstlisting}[language=Python]
+@pytest.mark.parametrize("minutes, expected", [(90, 2), (150, 3), (1441, 25)])
+def test_positive_partial_hour_is_rounded_up(self, minutes, expected):
+    time_out = after(minutes)                  # Arrange
+    hours = parked_hours(IN, time_out)         # Act
+    assert hours == expected                   # Assert
+\end{lstlisting}
+\textbf{Arrange} tạo giờ ra từ giờ vào cố định. \textbf{Act} gọi đúng một hàm \texttt{parked\_hours}. \textbf{Assert} so với expected tính tay từ REQ-02.
+\hinh{E03-aaa-test-req02}{Code AAA trong notebook (E03)}
+
+\subsection{Bốn loại Assertion (E04)}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{|p{2.6cm}|Y|p{4.2cm}|}
+\hline
+\textbf{Loại} & \textbf{Ví dụ trong bài} & \textbf{Ý nghĩa} \\ \hline
+Equality & \texttt{assert parking\_fee("CAR", 21) == 200\_000} & So giá trị chính xác \\ \hline
+Boolean & \texttt{assert is\_valid\_plate("59A-12345")}, \texttt{assert not ...}, \texttt{assert lot.can\_enter(PLATE) is expected} & Hàm trả True/False; \texttt{is} bắt buộc đúng kiểu bool \\ \hline
+\texttt{pytest.approx} & \texttt{occupancy\_rate(1, 3) == pytest.approx(33.3333, abs=1e-4)} & So số thực, sai số \(10^{-4}\) \\ \hline
+\texttt{pytest.raises} + \texttt{match} & \texttt{with pytest.raises(ValueError, match="INVALID\_VEHICLE"):} & Đúng loại lỗi VÀ đúng thông điệp \\ \hline
+\end{tabularx}
+\end{table}
+\hinh{E04a-assert-equality-boolean}{Assertion equality và boolean (E04)}
+\hinh{E04b-assert-approx-raises}{Assertion approx và raises có match (E04)}
+
+\subsection{setup\_method và Test Isolation (E05)}
+\begin{lstlisting}[language=Python]
+class LotCase:
+    def setup_method(self):
+        self.lot = ParkingLot(2)          # moi test nhan mot bai xe MOI
+
+    def teardown_method(self):
+        self.lot.inside.clear()
+
+class TestReq09AlreadyInside(LotCase):
+    def setup_method(self):
+        super().setup_method()
+        self.lot.check_in(PLATE, "CAR", IN)
+\end{lstlisting}
+\texttt{setup\_method} chạy trước \textbf{mỗi} test nên test nào cũng bắt đầu với bãi trống (\texttt{occupied = 0}, \texttt{revenue = 0}).
+Lớp con gọi \texttt{super()} rồi thêm xe, mỗi test vẫn chỉ setup một lần. \texttt{teardown\_method} chạy sau mỗi test, kể cả khi FAIL.
+Nhờ vậy kết quả không phụ thuộc thứ tự chạy.
+\hinh{E05a-setup-method-code}{Code setup\_method/teardown\_method (E05)}
+\hinh{E05b-setup-show-output}{\texttt{pytest -{}-setup-show}: setup\_method chạy 32 lần cho 32 test (E05)}
+\textbf{Chứng minh isolation:} notebook chạy 81 test hai lần, lần hai theo thứ tự \textbf{ngược} (test cuối chạy đầu tiên).
+Cả hai lần đều 8 failed, 73 passed và đúng cùng 8 test FAIL. Nếu có test phụ thuộc dữ liệu do test khác để lại thì đảo thứ tự sẽ làm kết quả thay đổi.
+\hinh{E05c-isolation-thu-tu-nguoc}{Chạy theo thứ tự gốc và thứ tự ngược: cùng 8 FAIL (E05)}
+
+\subsection{Parametrize (E06)}
+\begin{lstlisting}[language=Python]
+@pytest.mark.parametrize("minutes, expected", [
+    (0, 1), (1, 1), (59, 1), (60, 1), (61, 2), (120, 2), (121, 3),
+])
+def test_edge_minimum_one_hour_and_exact_hours(self, minutes, expected):
+    assert parked_hours(IN, after(minutes)) == expected
+\end{lstlisting}
+Mỗi bộ dữ liệu là một test riêng với ID riêng (\texttt{[60-1]}, \texttt{[61-2]}...). Trên v1, chỉ \texttt{[60-1]} và \texttt{[120-2]} FAIL,
+nên lỗi được khoanh đúng vào mốc “đúng bội số 60 phút”.
+\hinh{E06a-parametrize-code}{Code parametrize (E06)}
+\hinh{E06b-parametrize-output}{Output \texttt{pytest -v}: mỗi bộ dữ liệu là một dòng (E06)}
+
+\subsection{Trả lời câu hỏi giải thích code (2.2)}
+\begin{enumerate}
+    \item \textbf{Vì sao 4, 5, 16, 17 giờ là edge case của REQ-03?} 4 giờ là giờ cuối của gói 5.000đ, 5 giờ là giờ đầu tính thêm (7.000đ).
+    16 giờ (29.000đ) là giá trị cuối dưới trần, 17 giờ (31.000đ) là giá trị đầu bị chặn về 30.000đ. Hai cặp này bắt lỗi lệch một đơn vị
+    và lỗi thiếu mức trần. Thực tế mutant M1 bị kill bởi TC-030/031, mutant M2 bởi TC-032/033.
+    \item \textbf{Vì sao REQ-09 cần hai test riêng?} REQ-09 cam kết hai điều: báo \texttt{ALREADY\_INSIDE} và số xe không đổi.
+    Trên v1, TC-066 (ngoại lệ) PASS nhưng TC-067 (occupied) FAIL với \texttt{assert 2 == 1}. Chỉ có test ngoại lệ thì DEF-03 sẽ lọt.
+    \item \textbf{setup\_method chạy bao nhiêu lần?} 32 lần, bằng số test của \texttt{test\_parking.py}, vì mọi lớp ở file này kế thừa
+    \texttt{LotCase}. Chứng minh bằng \texttt{-{}-setup-show} (Hình E05b).
+    \item \textbf{read\_results phân biệt FAIL và BLOCKED thế nào?} Thẻ \texttt{<failure>} trong \texttt{junit.xml} (assertion sai,
+    \texttt{raises} không thấy lỗi) là FAIL. Thẻ \texttt{<error>} (exception ngoài assertion, ví dụ trong \texttt{setup\_method}) hoặc
+    \texttt{<skipped>} (skip, xfail) là BLOCKED. Bài có 0 BLOCKED. BLOCKED sẽ xuất hiện nếu \texttt{check\_in} trong setup của
+    \texttt{TestReq08LotFull} ném lỗi. Vì xfail bị tính là BLOCKED nên \texttt{test\_part3.py} không đưa vào report.
+    \item \textbf{Pass rate và req\_covered tính ra sao?} \texttt{pass\_rate = 100 * PASS / executed}: v1 là \(73/81 = 90{,}1\%\), v2 là 100\%.
+    \texttt{req\_covered} đếm số REQ có ít nhất một test map tới, ghi dạng \texttt{x/12}. Nó chỉ nói REQ có test, không nói test PASS.
+\end{enumerate}
+
+% =====================================================================
+\section{Execution Evidence \& Test Report}
+\subsection{Cấu trúc Source code (E01)}
+Thư mục làm việc \texttt{stlab03\_work} gồm: \texttt{parking\_app\_v1.py} (bản gốc, giữ làm bằng chứng), \texttt{parking\_app.py}
+(bản v2 sau khi sửa), \texttt{test\_functions.py}, \texttt{test\_parking.py}, \texttt{test\_report.py} (giữ nguyên của lab),
+\texttt{test\_part3.py}, \texttt{demo\_review.py} và hai thư mục \texttt{reports/v1}, \texttt{reports/v2}. Notebook chạy tuần tự từ trên xuống;
+\texttt{parking\_app.py} chỉ được sửa ở Bước 7, sau khi đã có report v1.
+\hinh[0.6\textwidth]{E01a-cau-truc-thu-muc}{Cấu trúc file trên môi trường Colab}
+\hinh{E01b-setup-moi-truong}{Cell chuẩn bị môi trường}
+\hinh{E01c-chay-tay-parking-app}{Chạy thử ứng dụng bằng tay trước khi viết test}
+Chạy tay cho thấy luồng check-in/check-out cơ bản hoạt động (xe máy 150 phút trả 5.000đ, ô tô 21 giờ chạm trần 200.000đ).
+Lỗi của v1 chỉ lộ ra ở giá trị biên và state, đúng loại lỗi mà unit test có hệ thống mới bắt được.
+
+\subsection{Kết quả chạy pytest lần 1 trên Google Colab (E07)}
+\hinh{E07a-pytest-v1-fail}{Kết quả thực thi 81 test trên v1 (73 PASS, 8 FAIL)}
+\textbf{Diễn giải:} 8 test FAIL nằm ở 5 REQ: REQ-02 (\texttt{[60-1]}, \texttt{[120-2]}), REQ-06 (nợ đúng 100.000), REQ-09 (occupied sau khi bị từ chối),
+REQ-10 (\texttt{[240-5000]}) và REQ-12 (doanh thu khi mất vé). Mọi FAIL đều là \texttt{AssertionError} hoặc \texttt{DID NOT RAISE},
+không có lỗi cú pháp hay lỗi setup, nên không có BLOCKED. Mục 4 xác nhận từng FAIL là lỗi ứng dụng.
+
+\subsection{Test Report v1 (E08)}
+Report sinh bằng \texttt{test\_report.py} giữ nguyên của lab, chạy trên \texttt{parking\_app.py} chưa sửa. Thư mục \texttt{reports/v1} gồm
+Excel (Summary, Traceability, Execution, Failures), \texttt{dashboard.html}, \texttt{pytest\_report.html}, CSV, JUnit XML, \texttt{coverage.json} và \texttt{chart.png}.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{|c|c|c|c|c|c|c|c|}
+\hline
+\textbf{executed} & \textbf{pass} & \textbf{fail} & \textbf{blocked} & \textbf{pass rate} & \textbf{req\_covered} & \textbf{line} & \textbf{branch} \\ \hline
+81 & 73 & 8 & 0 & 90,1\% & 12/12 & 100\% & 100\% \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{REQ} & \textbf{PASS} & \textbf{FAIL} & \textbf{BLOCKED} & \textbf{Kết quả} \\ \hline
+REQ-01 & 12 & 0 & 0 & \PASS \\ \hline
+REQ-02 & 9 & 2 & 0 & \FAIL \\ \hline
+REQ-03 & 10 & 0 & 0 & \PASS \\ \hline
+REQ-04 & 12 & 0 & 0 & \PASS \\ \hline
+REQ-05 & 6 & 0 & 0 & \PASS \\ \hline
+REQ-06 & 6 & 2 & 0 & \FAIL \\ \hline
+REQ-07 & 3 & 0 & 0 & \PASS \\ \hline
+REQ-08 & 3 & 0 & 0 & \PASS \\ \hline
+REQ-09 & 2 & 1 & 0 & \FAIL \\ \hline
+REQ-10 & 5 & 1 & 0 & \FAIL \\ \hline
+REQ-11 & 3 & 0 & 0 & \PASS \\ \hline
+REQ-12 & 2 & 2 & 0 & \FAIL \\ \hline
+\end{tabular}
+\end{table}
+\begin{center}
+Bảng 2: Summary và Traceability v1
+\end{center}
+
+\hinh{E08a-report-v1-summary-trace}{Summary và Traceability v1 trong notebook}
+\hinh{E08b-chart-v1}{Biểu đồ v1 (\texttt{reports/v1/chart.png})}
+\hinh{E08c-failures-v1}{Danh sách 8 test FAIL của v1}
+\hinh{E08d-excel-v1}{File \texttt{test\_report.xlsx} v1}
+\hinh{E08e-dashboard-v1}{\texttt{dashboard.html} v1}
+
+\subsection{GitHub Repository (E12)}
+Repository \url{https://github.com/trtrgtri/STLab03-EduParking} gồm notebook đã chạy, code v1/v2, các file test, \texttt{test\_report.py},
+\texttt{reports/v1}, \texttt{reports/v2}, \texttt{reports/mutants\_v2.csv}, \texttt{requirements.txt} và README. Đã thử trên môi trường sạch
+(virtualenv mới, \texttt{pip install -r requirements.txt}): \texttt{pytest test\_functions.py test\_parking.py} cho 81 passed. Repo không chứa mật khẩu hay token.
+\hinh{E12a-github-repo}{GitHub Repository chứa source code, test, reports v1/v2 và README}
+\hinh{E12b-github-readme}{README hiển thị bảng kết quả v1/v2 và defect}
+
+\textbf{Tổng hợp kết quả:} 81 test. v1: PASS 73, FAIL 8, BLOCKED 0, pass rate 90,1\%. v2: PASS 81, FAIL 0, pass rate 100\%.
+Line/branch coverage 100\%/100\% ở cả hai lần chạy.
+
+% =====================================================================
+\section{Phân tích Defect \& Root Cause (E09)}
+8 FAIL được đối chiếu lại với requirement: expected đúng requirement, actual sai, nên đều là lỗi ứng dụng. 8 FAIL quy về 4 nguyên nhân gốc.
+Số dòng tính trong \texttt{parking\_app\_v1.py}.
+\hinh{E09e-tai-hien-defect}{Cell tái hiện 4 defect: dữ liệu, expected, actual}
+
+\subsection{Defect 1: Đúng bội số 60 phút bị tính thêm 1 giờ}
+\begin{itemize}
+    \item \textbf{Defect ID / Title:} DEF-01 – \texttt{parked\_hours} tính thừa 1 giờ khi thời gian gửi đúng bội số 60 phút.
+    \item \textbf{Trace:} REQ-02: TC-020 \texttt{test\_edge\_minimum\_one\_hour\_and\_exact\_hours[60-1]}, TC-022 \texttt{[120-2]};
+    hệ quả ở REQ-10: TC-073 \texttt{test\_edge\_fee\_around\_base\_block[240-5000]}.
+    \item \textbf{Reproduce:} \texttt{parked\_hours(IN, IN + 60 phút)}, \texttt{parked\_hours(IN, IN + 120 phút)}; check-out xe máy sau 240 phút.
+    \item \textbf{Expected:} 1 giờ; 2 giờ; phí 5.000đ.
+    \item \textbf{Actual:} 2 giờ; 3 giờ; phí 7.000đ.
+    \item \textbf{Root Cause:} \texttt{parked\_hours} dòng 20: \texttt{return minutes // 60 + 1}. “Chia nguyên rồi cộng 1” chỉ đúng khi có phút lẻ;
+    khi \texttt{minutes} chia hết cho 60 thì cộng thừa 1 giờ.
+    \item \textbf{Severity / Priority:} Major / High. Khách bị tính thừa tiền ở đúng các mốc giờ tròn.
+    \item \textbf{Fix \& Regression:} \texttt{return max(1, (minutes + 59) // 60)}. Chạy lại toàn bộ 81 test, trọng tâm REQ-02, REQ-10, REQ-12.
+\end{itemize}
+\textbf{Đoạn code nghi vấn (v1):}
+\begin{lstlisting}[language=Python, firstnumber=16]
+def parked_hours(time_in, time_out):
+    if time_out < time_in:
+        raise ValueError("INVALID_TIME")
+    minutes = int((time_out - time_in).total_seconds() // 60)
+    return minutes // 60 + 1          # 60 phut -> 2, 120 phut -> 3
+\end{lstlisting}
+\hinh{E09a-def01-parked-hours}{DEF-01: khối FAILURES của TC-020, TC-022, TC-073}
+
+\subsection{Defect 2: Nợ đúng 100.000đ vẫn được vào bãi}
+\begin{itemize}
+    \item \textbf{Defect ID / Title:} DEF-02 – \texttt{can\_enter} cho xe nợ đúng 100.000đ vào bãi.
+    \item \textbf{Trace:} REQ-06: TC-057 \texttt{test\_edge\_debt\_around\_100000[100000-False]}, TC-059 \texttt{test\_edge\_debt\_100000\_check\_in\_raises}.
+    \item \textbf{Reproduce:} \texttt{lot.debts["59A-12345"] = 100\_000}; gọi \texttt{can\_enter} và \texttt{check\_in}.
+    \item \textbf{Expected:} \texttt{can\_enter} trả False, \texttt{check\_in} báo \texttt{NOT\_ALLOWED}.
+    \item \textbf{Actual:} trả True, check-in thành công (\texttt{DID NOT RAISE}), \texttt{occupied} tăng lên 1.
+    \item \textbf{Root Cause:} \texttt{can\_enter} dòng 52 dùng \texttt{<= DEBT\_LIMIT}, trong khi requirement ghi nợ DƯỚI 100.000đ.
+    \item \textbf{Severity / Priority:} Major / Medium. Vi phạm chính sách thu nợ, chỉ xảy ra tại đúng giá trị biên.
+    \item \textbf{Fix \& Regression:} đổi thành \texttt{< DEBT\_LIMIT}. Chạy lại 81 test, trọng tâm REQ-06 đến REQ-09.
+\end{itemize}
+\textbf{Đoạn code nghi vấn (v1):}
+\begin{lstlisting}[language=Python, firstnumber=49]
+    def can_enter(self, plate):
+        return (is_valid_plate(plate)
+                and plate not in self.blacklist
+                and self.debts.get(plate, 0) <= DEBT_LIMIT)   # "<=" nhan ca 100.000
+\end{lstlisting}
+\hinh{E09b-def02-debt-limit}{DEF-02: khối FAILURES của TC-057, TC-059}
+
+\subsection{Defect 3: Check-in trùng bị từ chối nhưng số xe vẫn tăng}
+\begin{itemize}
+    \item \textbf{Defect ID / Title:} DEF-03 – \texttt{check\_in} tăng \texttt{occupied} trước khi kiểm tra xe đã ở trong bãi.
+    \item \textbf{Trace:} REQ-09: TC-067 \texttt{test\_negative\_rejected\_check\_in\_keeps\_occupied}
+    (TC-066 \texttt{test\_negative\_same\_plate\_raises} vẫn PASS vì ngoại lệ đúng).
+    \item \textbf{Reproduce:} check-in \texttt{"59A-12345"} rồi check-in lại cùng biển sau 10 phút.
+    \item \textbf{Expected:} \texttt{ALREADY\_INSIDE}, \texttt{occupied = 1}.
+    \item \textbf{Actual:} \texttt{ALREADY\_INSIDE}, \texttt{occupied = 2} (state trước/sau: 1 \(\rightarrow\) 2).
+    \item \textbf{Root Cause:} \texttt{check\_in} dòng 61–63: \texttt{self.occupied += 1} chạy trước khi kiểm tra trùng. Mỗi lần quét trùng làm bãi mất vĩnh viễn một chỗ.
+    \item \textbf{Severity / Priority:} Critical / High. Bãi báo \texttt{LOT\_FULL} dù còn chỗ trống.
+    \item \textbf{Fix \& Regression:} chuyển \texttt{occupied += 1} xuống sau khối kiểm tra \texttt{ALREADY\_INSIDE}. Chạy lại 81 test, trọng tâm REQ-07/08/09.
+\end{itemize}
+\textbf{Đoạn code nghi vấn (v1):}
+\begin{lstlisting}[language=Python, firstnumber=59]
+        if self.occupied >= self.capacity:
+            raise ValueError("LOT_FULL")
+        self.occupied += 1                 # tang truoc ...
+        if plate in self.inside:
+            raise ValueError("ALREADY_INSIDE")   # ... roi moi tu choi
+\end{lstlisting}
+\hinh{E09c-def03-already-inside}{DEF-03: khối FAILURES của TC-067}
+
+\subsection{Defect 4: Phụ thu mất vé không được cộng vào doanh thu}
+\begin{itemize}
+    \item \textbf{Defect ID / Title:} DEF-04 – \texttt{check\_out} cộng doanh thu trước khi cộng phụ thu mất vé.
+    \item \textbf{Trace:} REQ-12: TC-079 \texttt{test\_positive\_surcharge\_is\_added\_to\_revenue}, TC-081 \texttt{test\_edge\_surcharge\_on\_top\_of\_capped\_fee}
+    (TC-078 PASS vì phí trả về đúng).
+    \item \textbf{Reproduce:} xe máy vào lúc IN, \texttt{check\_out(..., IN + 30 phút, lost\_ticket=True)}.
+    \item \textbf{Expected:} fee = 55.000, revenue = 55.000.
+    \item \textbf{Actual:} fee = 55.000, revenue = 5.000 (TC-081: revenue 30.000 thay vì 80.000).
+    \item \textbf{Root Cause:} \texttt{check\_out} dòng 71–73: \texttt{self.revenue += fee} chạy trước \texttt{fee += LOST\_TICKET}.
+    \item \textbf{Severity / Priority:} Major / High. Doanh thu báo cáo thấp hơn tiền thực thu 50.000đ mỗi lần mất vé.
+    \item \textbf{Fix \& Regression:} cộng phụ thu trước rồi mới cộng doanh thu. Chạy lại 81 test, trọng tâm REQ-10/11/12.
+\end{itemize}
+\textbf{Đoạn code nghi vấn (v1):}
+\begin{lstlisting}[language=Python, firstnumber=70]
+        fee = parking_fee(vehicle, parked_hours(time_in, time_out))
+        self.revenue += fee                # doanh thu chot o day ...
+        if lost_ticket:
+            fee += LOST_TICKET             # ... nen phu thu khong vao doanh thu
+\end{lstlisting}
+\hinh{E09d-def04-lost-ticket}{DEF-04: khối FAILURES của TC-079, TC-081}
+
+\subsection{Kiểm tra bổ sung: REQ-10 không có lỗi “check-out không giảm số xe”}
+REQ-10 yêu cầu check-out làm số xe giảm 1. Code v1 gốc của đề có dòng này (dòng 75), và TC-070 kiểm tra trực tiếp \texttt{occupied}:
+\begin{lstlisting}[language=Python, firstnumber=66]
+    def check_out(self, plate, time_out, lost_ticket=False):
+        if plate not in self.inside:
+            raise ValueError("NOT_INSIDE")
+        vehicle, time_in = self.inside[plate]
+        fee = parking_fee(vehicle, parked_hours(time_in, time_out))
+        self.revenue += fee
+        if lost_ticket:
+            fee += LOST_TICKET
+        del self.inside[plate]
+        self.occupied -= 1
+        return fee
+\end{lstlisting}
+\begin{lstlisting}[language=Python]
+class TestReq10CheckOut(LotCase):
+    def setup_method(self):
+        super().setup_method()
+        self.lot.check_in(PLATE, "MOTORBIKE", IN)      # 2 xe trong bai
+        self.lot.check_in(OTHER, "CAR", IN)
+
+    def test_positive_removes_vehicle_and_decreases_occupied(self):   # TC-070
+        self.lot.check_out(PLATE, after(150))
+        assert self.lot.occupied == 1                   # 2 -> 1
+        assert PLATE not in self.lot.inside
+\end{lstlisting}
+\begin{itemize}
+    \item \textbf{Trên v1:} TC-070 PASS (\texttt{occupied} 2 \(\rightarrow\) 1), đúng với dòng 75.
+    \item \textbf{Mutant M8} (xóa dòng 75 trên v2): TC-065 và TC-070 FAIL ngay (Mục 6.2). Nếu ứng dụng mắc lỗi này, bộ test sẽ phát hiện.
+    \item \textbf{Kết luận:} Không có defect thứ năm ở REQ-10. Bài ghi nhận đúng 4 defect mà bộ test phát hiện trên v1.
+\end{itemize}
+
+% =====================================================================
+\section{Fix \& Regression (E10)}
+Bản v1 được lưu thành \texttt{parking\_app\_v1.py}. Bốn bản sửa áp dụng bằng thay thế chuỗi, mỗi chuỗi phải xuất hiện đúng một lần.
+\textbf{Không có expected nào trong test bị sửa.}
+\begin{lstlisting}[language=Python]
+def parked_hours(time_in, time_out):
+    ...
+    return max(1, (minutes + 59) // 60)                 # DEF-01
+
+def can_enter(self, plate):
+    return (is_valid_plate(plate) and plate not in self.blacklist
+            and self.debts.get(plate, 0) < DEBT_LIMIT)   # DEF-02
+
+def check_in(self, plate, vehicle, time_in):
+    ...
+    if plate in self.inside:
+        raise ValueError("ALREADY_INSIDE")
+    self.occupied += 1                                   # DEF-03: tang sau khi kiem tra
+    self.inside[plate] = (vehicle, time_in)
+
+def check_out(self, plate, time_out, lost_ticket=False):
+    ...
+    if lost_ticket:
+        fee += LOST_TICKET
+    self.revenue += fee                                  # DEF-04: cong phu thu truoc
+\end{lstlisting}
+\hinh{E10a-diff-v1-v2}{\texttt{diff parking\_app\_v1.py parking\_app.py}}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{|l|c|c|c|c|c|c|}
+\hline
+\textbf{Version} & \textbf{executed} & \textbf{pass} & \textbf{fail} & \textbf{pass rate} & \textbf{req\_covered} & \textbf{line / branch} \\ \hline
+v1 & 81 & 73 & 8 & 90,1\% & 12/12 & 100\% / 100\% \\ \hline
+v2 & 81 & 81 & 0 & 100\% & 12/12 & 100\% / 100\% \\ \hline
+\end{tabular}
+\end{table}
+\begin{center}
+Bảng 3: So sánh v1 – v2. REQ-02, 06, 09, 10, 12 chuyển từ FAIL sang PASS; 7 REQ còn lại PASS ở cả hai lần.
+\end{center}
+\hinh{E10b-so-sanh-v1-v2}{Bảng so sánh v1 – v2 trong notebook}
+\hinh{E10c-chart-v2}{Biểu đồ v2 (\texttt{reports/v2/chart.png})}
+\hinh{E10d-excel-v2}{\texttt{test\_report.xlsx} v2}
+
+\textbf{Nhận xét:} 73 test vốn PASS ở v1 vẫn PASS ở v2, nên bốn bản sửa không làm hỏng hành vi đã đúng.
+
+% =====================================================================
+\section{Coverage \& Mutant (E11)}
+\subsection{Coverage}
+\texttt{pytest -{}-cov=parking\_app -{}-cov-branch} trên v2: 56 statement, 20 nhánh, \texttt{Miss = 0}, \texttt{BrPart = 0}.
+Line 100\% (\(\ge 95\%\)) và branch 100\% (\(\ge 90\%\)). Cả hai nhánh của mọi \texttt{if} đều được chạy, ví dụ
+\texttt{lost\_ticket=True} (TC-078) và \texttt{False} (TC-080).
+\hinh{E11a-coverage-v2}{Coverage v2 (term-missing)}
+
+\subsection{Mutant}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{|p{4.3cm}|p{3.6cm}|c|Y|}
+\hline
+\textbf{Mutant} & \textbf{Thay đổi} & \textbf{Kết quả} & \textbf{Test phát hiện} \\ \hline
+M1: xe máy giờ thêm 3.000 & \texttt{(5\_000, 4, 3\_000, 30\_000)} & Killed & TC-025, 030, 031, 074 \\ \hline
+M2: bỏ mức trần & \texttt{return fee} & Killed & TC-032, 033, 043, 081 \\ \hline
+M3: nợ 100.000 vẫn vào & \texttt{<= DEBT\_LIMIT} & Killed & TC-057, 059 \\ \hline
+M4: bãi đầy nhận thêm xe & \texttt{occupied > capacity} & Killed & TC-063, 064 \\ \hline
+M5: bỏ tối thiểu 1 giờ & \texttt{(minutes + 59) // 60} & Killed & TC-017, 072 \\ \hline
+M6: biển nhận 4 số cuối & \texttt{-[0-9]\{4,5\}} & Killed & TC-007, 054 \\ \hline
+M7: phụ thu còn 25.000 & \texttt{fee += LOST\_TICKET // 2} & Killed & TC-078, 079, 081 \\ \hline
+M8: check-out không giảm số xe & \texttt{pass} thay \texttt{occupied -= 1} & Killed & TC-065, 070 \\ \hline
+M9: \texttt{hours < 1} \(\rightarrow\) \texttt{hours <= 0} & \texttt{if hours <= 0:} & \textbf{\color{red}Sống} & Không test nào FAIL (mutant tương đương) \\ \hline
+\end{tabularx}
+\end{table}
+\hinh{E11b-bang-mutant}{Bảng mutant trong notebook}
+\begin{itemize}
+    \item \textbf{Mutation score:} 8/9 = 88,9\%; loại mutant tương đương thì 8/8 = 100\%.
+    \item \textbf{M8} giả lập lỗi “check-out quên giảm số xe” (REQ-10). TC-070 (kiểm \texttt{occupied = 1} sau khi 1 trong 2 xe ra) và TC-065 (chỗ trống được dùng lại) FAIL ngay, nên bộ test sẽ bắt được lỗi này nếu ứng dụng mắc phải. Code v1 gốc của đề có \texttt{self.occupied -= 1}, vì vậy đây không phải defect của v1.
+    \item \textbf{M9 sống} vì \texttt{hours} là số nguyên; với số nguyên \texttt{hours < 1} và \texttt{hours <= 0} luôn cho cùng kết quả.
+    Đây là mutant tương đương, không phải điểm yếu của bộ test.
+    \item \textbf{M2} chỉ bị kill nhờ test vượt trần. \textbf{M4, M5} chỉ bị kill nhờ test biên (bãi đầy đúng 2/2, ra sau 0 phút).
+\end{itemize}
+
+% =====================================================================
+\section{Problem Solving (Phần 3)}
+Mỗi tình huống trình bày đủ 5 phần: \textbf{nguyên nhân/risk} \(\rightarrow\) \textbf{hàm chịu ảnh hưởng} \(\rightarrow\) \textbf{thay đổi dự kiến}
+\(\rightarrow\) \textbf{test case (\(\ge 2\))} \(\rightarrow\) \textbf{expected/evidence}. Test có code nằm trong \texttt{test\_part3.py}, chạy trên v2.
+Hành vi \emph{mới} (chưa cài hoặc chưa được BA/PO chốt) đánh dấu \texttt{xfail(strict=True)}: hiện tại phải FAIL (XFAIL); khi code đổi đúng
+thì gỡ \texttt{xfail}. Nếu code đổi mà test vẫn FAIL, hoặc chưa đổi mà test lại PASS, pytest báo lỗi.
+\hinh{P3a-test-part3-output}{Output \texttt{pytest -v test\_part3.py}: 6 passed, 5 xfailed (tình huống 3.1, 3.2, 3.3, 3.5, 3.6)}
+
+\newcommand{\tchead}{\hline \textbf{TC} & \textbf{Input} & \textbf{Expected} & \textbf{Trạng thái trên v2} \\ \hline}
+
+\subsection{3.1 Miễn phí 15 phút đầu}
+\begin{itemize}
+    \item \textbf{Nguyên nhân / Risk:} Change request tạo biên mới 15/16 phút và xung đột với “tối thiểu 1 giờ” (REQ-02).
+    Nếu đẩy 0 giờ vào \texttt{parking\_fee} thì hàm báo \texttt{INVALID\_HOURS} (REQ-03). Nếu áp miễn phí \emph{sau} khi đã làm tròn lên
+    1 giờ thì luật không bao giờ có hiệu lực. Chưa rõ xe mất vé trong 15 phút có bị phụ thu không. REQ ảnh hưởng: 02, 03, 04, 10, 12.
+    \item \textbf{Hàm chịu ảnh hưởng:} \texttt{ParkingLot.check\_out} (nơi biết số phút). \texttt{parked\_hours} và \texttt{parking\_fee}
+    giữ nguyên hợp đồng, để không phá REQ-02/REQ-03 và 49 test hàm thuần đang PASS.
+    \item \textbf{Thay đổi dự kiến:} Thêm hằng \texttt{FREE\_MINUTES = 15}. Trong \texttt{check\_out}: kiểm \texttt{INVALID\_TIME}
+    \(\rightarrow\) nếu số phút \(\le 15\) thì phí gửi = 0, ngược lại tính như cũ (làm tròn, bảng giá, trần) \(\rightarrow\) cộng phụ thu nếu
+    mất vé (chờ PO) \(\rightarrow\) cộng doanh thu. Miễn phí xét trước, trần xét sau nên hai luật không chồng nhau.
+    \item \textbf{Test case:}
+\end{itemize}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{|l|Y|l|Y|}
+\tchead
+P31-1 & Xe máy ra sau 15 phút & 0 & XFAIL (chưa cài) \\ \hline
+P31-2 & Xe máy ra sau 16 phút & 5.000 & PASS \\ \hline
+P31-3 & Ô tô ra sau 0 phút & 0, revenue = 0 & Thiết kế, chờ cài \\ \hline
+P31-4 & Xe máy 10 phút, mất vé & 50.000 (giả định) & Chờ PO xác nhận \\ \hline
+\end{tabularx}
+\end{table}
+\textbf{Expected / Evidence:} \texttt{TestProblem31FreeFirst15Minutes}: 15 phút XFAIL, 16 phút PASS (Hình P3a). Sau khi cài CR, cả hai phải PASS.
+
+\subsection{3.2 Biển số gõ chữ thường}
+\begin{itemize}
+    \item \textbf{Nguyên nhân / Risk:} REQ-01 chỉ định nghĩa định dạng hợp lệ (chữ hoa), không nói hệ thống có chuẩn hóa đầu vào.
+    Code hiện tại từ chối \texttt{"59a-12345"} ở check-in. Nếu sau này chỉ chuẩn hóa một phía thì xe vào được nhưng ra báo
+    \texttt{NOT\_INSIDE}, và có thể né \texttt{blacklist}/\texttt{debts} bằng chữ thường.
+    \item \textbf{Hàm chịu ảnh hưởng:} \texttt{is\_valid\_plate}, \texttt{can\_enter}, \texttt{check\_in}, \texttt{check\_out};
+    thêm \texttt{normalize\_plate()} nếu chọn chuẩn hóa.
+    \item \textbf{Thay đổi dự kiến:} Hỏi BA/PO: từ chối hay tự chuyển chữ hoa? Áp dụng cho cả check-in, check-out, blacklist, debts?
+    Lưu biển dạng nào? Quyết định A: giữ nguyên REQ-01. Quyết định B: \texttt{normalize\_plate(p) = p.strip().upper()}, gọi ở mọi điểm
+    nhận biển số (check-in, check-out, can\_enter, khi thêm blacklist/debts).
+    \item \textbf{Test case:}
+\end{itemize}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{|l|Y|l|Y|}
+\tchead
+P32-1 & A: check-in \texttt{"59a-12345"} & NOT\_ALLOWED, occupied = 0 & PASS \\ \hline
+P32-2 & B: vào \texttt{"59a-12345"}, ra \texttt{"59A-12345"} sau 60 phút & 20.000 & XFAIL (chờ PO) \\ \hline
+P32-3 & B: blacklist \texttt{"59A-12345"}, vào \texttt{"59a-12345"} & NOT\_ALLOWED vì blacklist & Thiết kế, chờ PO \\ \hline
+\end{tabularx}
+\end{table}
+\textbf{Expected / Evidence:} \texttt{TestProblem32LowercasePlate}: P32-1 PASS, P32-2 XFAIL (Hình P3a).
+
+\subsection{3.3 Check-out với giờ ra sai}
+\begin{itemize}
+    \item \textbf{Nguyên nhân / Risk:} Đồng hồ máy lệch nên giờ ra nhỏ hơn giờ vào, \texttt{parked\_hours} báo \texttt{INVALID\_TIME}.
+    Nếu \texttt{check\_out} xóa xe, giảm \texttt{occupied} hoặc cộng doanh thu \emph{trước} khi tính phí thì xe bị “mất” khỏi bãi, thu sai tiền
+    và không check-out lại được.
+    \item \textbf{Hàm chịu ảnh hưởng:} \texttt{parked\_hours} (ném lỗi), \texttt{ParkingLot.check\_out} (thứ tự xử lý).
+    \item \textbf{Thay đổi dự kiến:} Không đổi logic. Code v2 đã đúng vì tính phí trước, đổi state sau. Thêm 3 test làm hàng rào regression,
+    phòng trường hợp ai đó đảo thứ tự các lệnh.
+    \item \textbf{Test case:}
+\end{itemize}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{|l|Y|Y|l|}
+\tchead
+P33-1 & Check-out ô tô lúc IN \(-\) 5 phút & INVALID\_TIME & PASS \\ \hline
+P33-2 & Như P33-1 & Xe còn trong bãi, occupied = 1, revenue = 0 & PASS \\ \hline
+P33-3 & P33-1, rồi check-out lúc IN + 30 phút & 20.000 & PASS \\ \hline
+\end{tabularx}
+\end{table}
+\textbf{Expected / Evidence:} \texttt{TestProblem33InvalidTimeOnCheckOut}: 3 PASS (Hình P3a).
+
+\subsection{3.4 Test phụ thuộc thứ tự}
+\begin{itemize}
+    \item \textbf{Nguyên nhân / Risk:} Test dùng chung state bị sửa: thuộc tính lớp (đoạn D Phần 4), object cấp module, hoặc test sửa hằng số
+    dùng chung như \texttt{PRICE}. Thứ tự chạy khác giữa hai máy (pytest-randomly, chạy một phần, chạy song song \texttt{-n}) làm lộ ra sự phụ thuộc.
+    Risk: report không tin được, có thể che lỗi thật.
+    \item \textbf{Hàm chịu ảnh hưởng:} Code test (lớp test, biến cấp module) và state của \texttt{ParkingLot}; không phải code ứng dụng.
+    \item \textbf{Thay đổi dự kiến:} Cách tìm: chạy riêng test đỏ (\texttt{pytest file::Class::test}); so \texttt{pytest -{}-collect-only -q}
+    giữa hai máy; cố định seed (\texttt{-p randomly -p "randomly\_seed=12345"}); chia đôi các test chạy trước test đỏ để khoanh vùng.
+    Cách sửa: tạo dữ liệu mới trong \texttt{setup\_method}; không đặt object có state ở cấp lớp/module; không sửa hằng số dùng chung.
+    \item \textbf{Test case:}
+\end{itemize}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{|l|Y|Y|l|}
+\tchead
+P34-1 & Chạy riêng \texttt{TestDBadSharedLot::test\_positive\_lot\_starts\_empty} & 1 passed & PASS \\ \hline
+P34-2 & Chạy chung cả lớp \texttt{TestDBadSharedLot} & 1 failed (\texttt{assert 1 == 0}) & Đúng dự đoán \\ \hline
+P34-3 & Chạy lớp đã sửa \texttt{TestDFixedSetupMethod} & 2 passed & PASS \\ \hline
+\end{tabularx}
+\end{table}
+\textbf{Expected / Evidence:} Chạy riêng xanh, chạy chung đỏ là dấu hiệu phụ thuộc thứ tự; bản dùng \texttt{setup\_method} hết lỗi.
+\hinh{P3c-chay-rieng-vs-chung}{Tình huống 3.4: chạy riêng 1 passed, chạy chung 1 failed}
+
+\subsection{3.5 Đổi giá giữ xe ô tô}
+\begin{itemize}
+    \item \textbf{Nguyên nhân / Risk:} CAR đổi thành 25.000đ cho 2 giờ đầu, trần 250.000đ. Risk lớn nhất là quên cập nhật test data, hoặc
+    sửa expected theo output mới mà không tính lại từ requirement. Mép trần dịch chuyển: \(25.000 + (h-2)\times 10.000 \ge 250.000 \Leftrightarrow h \ge 24{,}5\),
+    nên mép mới là 24/25 giờ thay cho 19/20 giờ.
+    \item \textbf{Hàm chịu ảnh hưởng:} Hằng \texttt{PRICE["CAR"]} (logic \texttt{parking\_fee} không đổi); kết quả của \texttt{check\_out} với ô tô.
+    REQ ảnh hưởng: sửa REQ-04; REQ-10, REQ-12 bị ảnh hưởng gián tiếp.
+    \item \textbf{Thay đổi dự kiến:} \texttt{PRICE["CAR"] = (25\_000, 2, 10\_000, 250\_000)}. Tính lại TC-034–035 (25.000; 55.000),
+    TC-039–043 (mép 2/3, 24/25/26 giờ), TC-071 (\(10.000 + 5.000 + 35.000 = 50.000\)). Regression: chạy lại toàn bộ 81 test, xuất lại report, chạy lại mutant M2.
+    \item \textbf{Test case:}
+\end{itemize}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{|l|Y|l|Y|}
+\tchead
+P35-1 & CAR 2 giờ & 25.000 & XFAIL (chưa cài) \\ \hline
+P35-2 & CAR 25 giờ & 250.000 & XFAIL (chưa cài) \\ \hline
+P35-3 & CAR 3 giờ & 35.000 & Thiết kế, cập nhật TC-040 \\ \hline
+P35-4 & CAR 24 giờ & 245.000 & Thiết kế, mép mới dưới trần \\ \hline
+\end{tabularx}
+\end{table}
+\textbf{Expected / Evidence:} \texttt{TestProblem35CarPriceChange}: 2 XFAIL (Hình P3a). Sau khi đổi giá, các test cũ
+\texttt{[19-190000]}, \texttt{[20-200000]} sẽ FAIL; đó là FAIL đúng, vì requirement đổi thì test data phải cập nhật theo requirement mới.
+
+\subsection{3.6 Gửi xe qua đêm nhiều ngày}
+\begin{itemize}
+    \item \textbf{Nguyên nhân / Risk:} Requirement không nói trần tính theo lượt hay theo ngày. Code hiện tại tính theo lượt: gửi 10 ngày vẫn chỉ
+    30.000đ (xe máy), dễ bị lợi dụng. Nếu PO hiểu theo ngày mà code tính theo lượt thì trường thất thu.
+    \item \textbf{Hàm chịu ảnh hưởng:} \texttt{parking\_fee} (hoặc thêm hàm tính theo block 24 giờ), \texttt{ParkingLot.check\_out}.
+    \item \textbf{Thay đổi dự kiến:} Hỏi BA/PO: trần theo lượt hay theo ngày? “Ngày” là 24 giờ kể từ giờ vào hay theo lịch? Giờ lẻ ngày cuối tính
+    lại từ gói đầu hay giá giờ thêm? Nếu chọn theo ngày: chia số giờ thành block 24 giờ, mỗi block tính phí và áp trần, phần lẻ tính theo bảng giá.
+    Nếu chọn theo lượt: giữ code, ghi rõ vào REQ-03/04.
+    \item \textbf{Test case:}
+\end{itemize}
+\begin{table}[H]\centering\small
+\begin{tabular}{|l|l|c|c|}
+\hline
+\textbf{TC} & \textbf{Input} & \textbf{Theo lượt (hiện tại)} & \textbf{Theo ngày (24 giờ/block)} \\ \hline
+P36-1 & Xe máy 48 giờ & 30.000 & 2 \(\times\) 30.000 = 60.000 \\ \hline
+P36-2 & Xe máy 25 giờ & 30.000 & 30.000 + 5.000 = 35.000 \\ \hline
+P36-3 & Ô tô 30 giờ & 200.000 & 200.000 + 60.000 = 260.000 \\ \hline
+\end{tabular}
+\end{table}
+\textbf{Expected / Evidence:} \texttt{TestProblem36OvernightCap}: P36-1 theo lượt PASS, theo ngày XFAIL (Hình P3a).
+
+\subsection{3.7 Report 100\% PASS nhưng chỉ phủ 9/12 REQ}
+\begin{itemize}
+    \item \textbf{Nguyên nhân / Risk:} Pass rate chỉ tính trên test \emph{đã chạy}. Ba REQ \texttt{NOT TESTED} là vùng chưa biết, có thể chứa lỗi
+    như DEF-03/DEF-04 (cả hai đều nằm ở REQ về state). Kết luận: \textbf{chưa được phát hành}.
+    \item \textbf{Hàm chịu ảnh hưởng:} Không phải code ứng dụng, mà là quy trình: \texttt{test\_report.py} (Summary, Traceability) và bước
+    quality gate trước khi phát hành.
+    \item \textbf{Thay đổi dự kiến:} Đặt exit criteria: traceability 12/12, không \texttt{NOT TESTED}/\texttt{UNMAPPED}; mỗi REQ đủ
+    positive/negative/edge; 100\% PASS; 0 defect Critical/Major còn mở; line \(\ge\) 95\%, branch \(\ge\) 90\%; mutation score \(\ge\) 80\%
+    (đã loại mutant tương đương); regression trên đúng bản build phát hành. Viết \(\ge 2\) test cho mỗi REQ thiếu rồi chạy lại report.
+    \item \textbf{Test case:}
+\end{itemize}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{|l|Y|Y|l|}
+\tchead
+P37-1 & Gate trên report v2 đầy đủ (81 test) & 5/5 tiêu chí đạt, được phát hành & PASS \\ \hline
+P37-2 & Gate trên report giả lập bỏ REQ-10, 11, 12 (68 test, 100\% PASS, req\_covered 9/12) & Trượt 2 tiêu chí, không được phát hành & Đúng dự đoán \\ \hline
+\end{tabularx}
+\end{table}
+\textbf{Expected / Evidence:} Cell quality gate trong notebook (Hình P3b).
+\hinh{P3b-quality-gate}{Tình huống 3.7: quality gate trên report đầy đủ và report giả lập 9/12}
+
+\subsection{3.8 Coverage 100\% vẫn lọt mutant “bỏ mức trần”}
+\begin{itemize}
+    \item \textbf{Nguyên nhân / Risk:} \texttt{return min(fee, cap)} là một dòng, không có nhánh. Chỉ cần gọi \texttt{parking\_fee} một lần là dòng
+    này được tính “cover”, cả line lẫn branch. Nếu mọi test đều có phí dưới trần thì \texttt{min(fee, cap) == fee}, nên mutant \texttt{return fee}
+    sống. Coverage đo code \emph{đã chạy}, không đo code \emph{đã được kiểm tra}. Bằng chứng trong bài: v1 có 100\% line/branch mà vẫn chứa 4 defect.
+    \item \textbf{Hàm chịu ảnh hưởng:} \texttt{parking\_fee} (mức trần), \texttt{check\_out} (phụ thu cộng sau trần).
+    \item \textbf{Thay đổi dự kiến:} Không đổi code ứng dụng. Bổ sung test vượt trần và sát trần cho cả hai loại xe, dùng mutant để kiểm chứng.
+    \item \textbf{Test case:}
+\end{itemize}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{|l|Y|l|l|}
+\tchead
+TC-032 & MOTORBIKE 17 giờ & 30.000 & PASS \\ \hline
+TC-033 & MOTORBIKE 18 giờ & 30.000 & PASS \\ \hline
+TC-043 & CAR 21 giờ & 200.000 & PASS \\ \hline
+TC-081 & Xe máy 24 giờ 1 phút, mất vé & 80.000 & PASS \\ \hline
+\end{tabularx}
+\end{table}
+\textbf{Expected / Evidence:} Bảng mutant (Hình E11b): M2 bị kill bởi đúng 4 test trên.
+
+% =====================================================================
+\section{Interview Questions}
+\begin{enumerate}
+    \item \textbf{Test Pyramid:} Unit \(\rightarrow\) Integration/API \(\rightarrow\) UI/E2E. Unit nhiều nhất vì nhanh (81 test khoảng 0,1 giây), ổn định và chỉ ra lỗi tới đúng dòng (DEF-01 ở dòng 20).
+    \item \textbf{Ice-cream Cone:} Kim tự tháp lộn ngược, nhiều UI/test tay, ít unit. Hậu quả: chậm, flaky, tốn bảo trì, phát hiện lỗi muộn.
+    \item \textbf{Unit vs API vs UI:} Unit gọi \texttt{parking\_fee("CAR", 3)}; API gửi \texttt{POST /checkout} rồi kiểm status và JSON; UI nhập biển số trên màn hình nhân viên và kiểm phí hiển thị.
+    \item \textbf{AAA, một Act:} Arrange chuẩn bị, Act gọi hành động, Assert so expected. Một Act để khi FAIL biết ngay hành động nào sai.
+    \item \textbf{Tên test tốt:} Nói rõ loại, điều kiện, kết quả. \texttt{test1} \(\rightarrow\) \texttt{test\_edge\_motorbike\_17\_hours\_is\_capped\_at\_30000}; \texttt{test\_ok} \(\rightarrow\) \texttt{test\_positive\_check\_in\_increases\_occupied\_by\_one}.
+    \item \textbf{Assert FAIL thì dòng sau có chạy?} Không. \texttt{AssertionError} dừng test tại đó; test khác vẫn chạy. Vì vậy REQ-09 tách TC-066 và TC-067.
+    \item \textbf{Float và tiền:} Float có sai số nhị phân (\texttt{0.1 + 0.2 != 0.3}) nên dùng \texttt{pytest.approx}. Tiền dùng \texttt{int} (đồng) hoặc \texttt{Decimal}.
+    \item \textbf{raises có/không match:} Không match thì mọi \texttt{ValueError} đều PASS. EduParking dùng \texttt{ValueError} cho mọi lỗi nên phải có \texttt{match}.
+    \item \textbf{\texttt{assert x is True} vs \texttt{assert x}:} \texttt{assert x} nhận mọi giá trị truthy (\texttt{1}, \texttt{"abc"}); \texttt{is True} đòi đúng object bool.
+    \item \textbf{Setup/Teardown:} Chạy trước/sau mỗi test. Teardown vẫn chạy khi test FAIL; nếu chính setup lỗi thì test không chạy (BLOCKED).
+    \item \textbf{Isolation:} Test không phụ thuộc test khác hay thứ tự. Dấu hiệu mất isolation: chạy riêng xanh, chạy chung đỏ.
+    \item \textbf{Parametrize vs for:} Parametrize sinh mỗi bộ dữ liệu thành một test có ID riêng; vòng for dừng ở bộ sai đầu tiên và chỉ là một test.
+    \item \textbf{Pos/Neg/Edge với parking\_fee:} \texttt{("CAR", 5)} = 50.000 (Pos); \texttt{("TRUCK", 1)}, \texttt{("MOTORBIKE", 0)} báo lỗi (Neg); 4/5 giờ, 16/17 giờ (Edge).
+    \item \textbf{BVA \& EP:} EP chia giờ xe máy thành \(<1\), 1–4, 5–16, \(\ge 17\); BVA lấy hai bên mỗi ranh giới: 0/1, 4/5, 16/17.
+    \item \textbf{Kiểm state khi bị từ chối:} Ngoại lệ đúng chưa chứng minh dữ liệu đúng. DEF-03: ngoại lệ đúng nhưng \texttt{occupied} đã tăng.
+    \item \textbf{Line vs branch:} Line là % dòng đã chạy; branch là % kết quả True/False của mỗi \texttt{if}. Chỉ test \texttt{lost\_ticket=True} thì thiếu nhánh False.
+    \item \textbf{Coverage 100\% có hết lỗi?} Không. v1 có 100\% line/branch vẫn chứa 4 defect; M2 chỉ bị kill khi có test vượt trần.
+    \item \textbf{Mutant killed / tương đương:} Killed là có test FAIL trên code bị sửa. Tương đương là khác cú pháp nhưng cùng hành vi (M9).
+    \item \textbf{FAIL do App vs Test:} Tính lại expected từ REQ; kiểm tra Arrange; tái hiện bằng input nhỏ nhất. Expected đúng REQ mà actual sai thì lỗi App, không sửa expected.
+    \item \textbf{FIRST:} Fast (81 test \(<\) 1 giây), Independent (\texttt{setup\_method}), Repeatable (giờ cố định \texttt{IN}), Self-validating (assert), Timely (test viết từ REQ, chạy trên v1 trước khi sửa).
+\end{enumerate}
+
+\subsubsection*{Giải quyết Code Interview}
+\hinh{P4a-code-review-demo}{Chạy \texttt{demo\_review.py}: 1 failed (đoạn D bản lỗi), 8 passed}
+
+\textbf{A — Không bao giờ đỏ:} Hàm không ném lỗi thì khối \texttt{except} không chạy, không có assert nào được thực thi, nên test vẫn PASS.
+\begin{lstlisting}[language=Python]
+def test_negative_unknown_vehicle_raises_invalid_vehicle():
+    with pytest.raises(ValueError, match="INVALID_VEHICLE"):
+        parking_fee("TRUCK", 1)
+\end{lstlisting}
+
+\textbf{B — Hai lệnh trong pytest.raises:} \texttt{"59A-1111"} chỉ có 4 chữ số nên lệnh đầu đã báo \texttt{NOT\_ALLOWED}; lệnh thứ hai không chạy,
+và \texttt{raises} không có \texttt{match} nên chấp nhận lỗi sai.
+\begin{lstlisting}[language=Python]
+def test_negative_same_plate_raises_already_inside():
+    lot = ParkingLot(2)
+    lot.check_in("59A-11111", "CAR", IN)          # Arrange ngoai raises
+    with pytest.raises(ValueError, match="ALREADY_INSIDE"):
+        lot.check_in("59A-11111", "CAR", IN)      # chi 1 lenh trong raises
+    assert lot.occupied == 1
+\end{lstlisting}
+
+\textbf{C — Expected chép lại code:} Expected dùng lại đúng công thức của \texttt{parking\_fee}; code sai thì expected sai y hệt và test vẫn PASS.
+Sửa: expected là hằng số tính tay từ requirement.
+\begin{lstlisting}[language=Python]
+@pytest.mark.parametrize("hours, expected", [(6, 9_000), (17, 30_000)])
+def test_edge_motorbike_fee(hours, expected):
+    assert parking_fee("MOTORBIKE", hours) == expected
+\end{lstlisting}
+
+\textbf{D — Dùng chung dữ liệu:} \texttt{lot = ParkingLot(1)} là thuộc tính lớp, dùng chung cho mọi test. Test đầu làm \texttt{occupied = 1}
+nên \texttt{test\_positive\_lot\_starts\_empty} FAIL (\texttt{assert 1 == 0}).
+\begin{lstlisting}[language=Python]
+class TestLot:
+    def setup_method(self):
+        self.lot = ParkingLot(1)          # moi test mot bai moi
+
+    def test_positive_check_in(self):
+        self.lot.check_in("59A-11111", "CAR", IN)
+        assert self.lot.occupied == 1
+
+    def test_positive_lot_starts_empty(self):
+        assert self.lot.occupied == 0
+\end{lstlisting}
+
+% =====================================================================
+\section{Self-check \& Đánh giá}
+\subsection{Đối chiếu Checklist trước khi nộp}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{|Y|p{5.2cm}|l|}
+\hline
+\textbf{Checklist của đề} & \textbf{Bằng chứng trong bài} & \textbf{Trạng thái} \\ \hline
+Đủ 12 REQ trong traceability, không có UNMAPPED. & Bảng 2 (Mục 3.3): 12 dòng REQ-01 \(\rightarrow\) REQ-12; req\_covered 12/12 & Đạt \\ \hline
+\(\ge 36\) test; \(\ge 10\) positive, \(\ge 10\) negative, \(\ge 10\) edge. & 81 test: 19 / 29 / 33 (Mục 1.4) & Đạt \\ \hline
+Không test nào thiếu assertion; không test phụ thuộc test khác. & Mọi test có \texttt{assert} hoặc \texttt{pytest.raises}; chạy thứ tự ngược cho cùng kết quả (Hình E05c) & Đạt \\ \hline
+Có reports/v1 và reports/v2; v1 chạy trên parking\_app.py chưa sửa. & Mục 3.3 và Mục 5; bản sửa chỉ áp dụng ở Bước 7, sau report v1 & Đạt \\ \hline
+Mỗi FAIL có defect report; không sửa expected để tăng PASS. & 8 FAIL \(\rightarrow\) DEF-01 \(\rightarrow\) DEF-04 (Mục 4); test giữ nguyên giữa v1 và v2 & Đạt \\ \hline
+Có bảng mutant và nhận xét. & Mục 6.2: 9 mutant, 8 killed, M9 tương đương & Đạt \\ \hline
+Trả lời đủ Phần 3 và Phần 4. & Mục 7 (8 tình huống, mỗi tình huống 5 phần); Mục 8 (20 câu + A–D) & Đạt \\ \hline
+Repository chạy được từ môi trường sạch; không chứa mật khẩu/token. & Đã chạy trên virtualenv mới: 81 passed (Mục 3.4) & Đạt \\ \hline
+\end{tabularx}
+\end{table}
+
+\subsection{Phần làm thêm}
+\begin{itemize}
+    \item Kiểm \texttt{INVALID\_VEHICLE} khi check-in kèm kiểm state (TC-050, TC-051).
+    \item Chứng minh isolation bằng cách chạy ngược thứ tự (E05c) và đếm số lần \texttt{setup\_method} bằng \texttt{-{}-setup-show} (E05b).
+    \item 9 mutant, gồm mutant tương đương M9 và mutant M8 chứng minh bộ test bắt được lỗi “check-out không giảm số xe” (Mục 4.5).
+    \item \texttt{test\_part3.py} dùng \texttt{xfail(strict=True)} cho change request; quality gate chạy được cho tình huống 3.7.
+    \item \texttt{demo\_review.py} chạy được cho cả 4 đoạn code review; README sinh tự động từ kết quả.
+\end{itemize}
+
+\subsection{Còn thiếu / hạn chế}
+\begin{itemize}
+    \item Chưa test giây lẻ của REQ-02 (ví dụ 60 phút 30 giây) vì requirement chưa rõ; đã đưa vào câu hỏi cho BA/PO (Mục 1.3).
+    \item Cách hiểu “trần theo ngày” (3.6) và các change request 3.1, 3.2, 3.5 mới có test dạng xfail, chờ BA/PO chốt rồi mới cài.
+    \item REQ-06: điều kiện “biển số sai” được kiểm qua \texttt{can\_enter} (TC-053–054); qua \texttt{check\_in} mới kiểm blacklist và nợ.
+\end{itemize}
+
+\end{document}
